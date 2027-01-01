@@ -2,8 +2,16 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>اسنوکر</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="اسنوکر">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#14100c">
 <meta name="claude:search" content="A Persian 2D top-down snooker game. Play a bot at three levels, or a friend online with a room code or link from the hosted file. Felt table, recorded billiard sounds, spin and power control, patterned cues. بازی اسنوکر و بیلیارد آنلاین.">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -71,6 +79,12 @@ input{background:#120d08;border:1px solid #6d5630;border-radius:12px;padding:11p
 #code{font-size:38px;letter-spacing:8px;direction:ltr;font-weight:800;user-select:text;-webkit-user-select:text}
 #link{direction:ltr;font-size:12px;margin-top:8px}
 #spinPad{width:210px;height:210px;touch-action:none;cursor:crosshair}
+/* installed app: keep clear of the notch and the home bar */
+html,body{overscroll-behavior:none;touch-action:manipulation}
+.screen{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#menu{padding:calc(64px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))}
+#menu>#snd{top:calc(14px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left))}
+.overlay{padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 </style>
 </head>
 <body>
@@ -644,7 +658,7 @@ function startBot(l,breaker=0,game=1){
   begin(newGame(breaker,game),'bot');
 }
 function toMenu(){
-  token++;Net.close();S=null;anim=null;mode=null;tab.set('session',null);
+  token++;Net.close();S=null;anim=null;mode=null;tab.set('session',null);store.set('last',null);
   try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
   $('game').classList.add('hidden');$('menu').classList.remove('hidden');closeOv();
 }
@@ -789,7 +803,11 @@ const Net={
     this.status();
   }
 };
-function saveSession(){if(mode==='online')tab.set('session',{code:Net.code,host:Net.host,peer:Net.peer,players,state:S?pack(S):null,at:Date.now()});}
+const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+function saveSession(){
+  if(mode!=='online')return;const s={code:Net.code,host:Net.host,peer:Net.peer,players,state:S?pack(S):null,at:Date.now()};
+  tab.set('session',s);if(standalone())store.set('last',{cid,s});
+}
 function lobby(code,host){
   const web=location.protocol.startsWith('http'),link=web?location.origin+location.pathname+location.search+'#room-'+code:'';
   openOv(`<h2>${host?'اتاق تو':'ورود به اتاق'}</h2><div id="code"></div><div id="hint" class="note"></div><input id="link" readonly class="hidden"><button id="copy" class="gold" style="width:100%;margin-top:8px">کپی</button><div id="lobbyState" class="note">در حال اتصال به سرور…</div><div class="row"><button id="cancel">برگشت</button></div>`);
@@ -908,9 +926,17 @@ function invite(){
 }
 function boot(saved){
   if(saved&&saved.mode==='bot'&&saved.state){const st=unpack(saved.state);if(st){startBot(clamp(saved.level|0,0,2));S=st;botRun++;nextTurn();return;}}
-  invite();
+  resumeRoom();invite();
+}
+// The phone may close an installed app while you are sending the code: come back to the same room.
+function resumeRoom(){
+  if(!standalone()||location.hash||tab.get('session',null))return;
+  const l=store.get('last',null);if(!l||!l.s||Date.now()-l.s.at>9e5)return;
+  cid=l.cid;tab.set('cid',cid);tab.set('session',l.s);
+  try{history.replaceState(null,'','#room-'+l.s.code);}catch(e){}
 }
 addEventListener('hashchange',invite);
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')&&!window.claude)navigator.serviceWorker.register('sw.js').catch(()=>{});
 try{window.claude?.hot?.snapshot(()=>({mode,level,state:S&&mode==='bot'?pack(S):null}));
   if(window.claude?.hot?.ready)window.claude.hot.ready(boot);else boot(window.claude?.hot?.data??{});}catch(e){invite();}
 requestAnimationFrame(tick);
